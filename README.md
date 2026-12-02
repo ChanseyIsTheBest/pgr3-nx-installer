@@ -120,6 +120,55 @@ The NRO reads a `deko3d_glsl.bin` only with its own tag (`kInstalledTag` in the 
 `INSTALLED_TAG` in `lib/package.js`), and a DKSH cache only with its compiler's tag (`CACHE_TAG` in `lib/variants.js`):
 change both sides together.
 
+## Shader coverage and compression (from ssasr-nx-installer)
+
+Sonic & SEGA All-Stars Racing's installer (github.com/ChanseyIsTheBest/ssasr-nx-installer) added three things this
+template now has; a release uses each only when `tools/make_release.py` is given its option. The method in full, with
+the port-side tools: the base's [docs/shader-variant-predictor.md](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base/blob/main/docs/shader-variant-predictor.md).
+
+**The shaders for everyone** (ssasr-nx-installer, 2026-11-28; the user there: "copy off my pipeline list ... to make the
+web installer generate shader variants for everyone like banjo's", "make sure the installer gives the shaders
+compressed to save space"):
+- Ship the console's own `pipeline_list.bin`, grown over sessions of the whole game, and `variants.txt` comes from it:
+  with "compile" on, the page compiles every variant it lists, so the game does not stop for a new shader the first
+  time; off, the Switch compiles them as they come. ssasr-nx's: 76,605 pipelines, 58,040 variants (1,852 before),
+  about 1.4 GB of cache, 38 minutes in `test/full_node.mjs` on 15 threads.
+- `--glsl-dict <the native package's dictionary>` compresses `deko3d_glsl.bin`: each shader's GLSL one zstd frame
+  against `release/deko3d_glsl.dict` (128 KB; fetched by the page, not written to the card), with `wasm/zstd` at
+  level 9 (`lib/zstd.js`). ssasr-nx's went from 590 MB to 50 MB. The base's NRO reads that form whole into memory
+  (banjo-nx's version 2 package reader), so nothing is read from the card while the game runs.
+- `lib/build.js` makes a variant's text when it is compiled: every text at once ran Node out of memory with a list
+  that size.
+
+**Disc images with a title update** (ssasr-nx-installer, 2026-11-30): a port's own game folder may hold the title
+update's `default.xexp` beside `default.xex`. `tools/make_release.py --update` leaves it out of the game's file list
+(else the page refuses every disc image: "1 of the game's N files is missing: default.xexp"), and `lib/install.js`
+writes only the update's copy and puts it in the folder index. `test/full_node.mjs` takes a disc image as well.
+
+**Coverage levels and the compressed cache** (ssasr-nx-installer 1.0.2, 2026-12-02; the user there: "can we put the
+95% batch on the installer", "I guess installer we will give option for 95% coverage or 99% coverage", "Add
+dictionary-compressed shader caches", "can you make the shaders predict support resolutions 360p to 1080p?"):
+- The variants: the recorded list plus what the port's predictor (`tools/deko3d_variant_predict.py`, run on every
+  recorded session) expects the rest of the game to ask for, with the port tool's own options passed through
+  `--variant-arg`: `--code-copy 4:6` (docked), `--res-copies --res-odd-heights` (every internal height 360-1080) and
+  `--shipped-only` (only the shipped configuration's). `--predicted <file> --coverage 95:<score> --coverage 99:<score>`
+  writes `variants.txt` for the first level and `variants_99.txt` for what the next adds; the page offers the levels
+  under its compile tick (the first chosen) and fetches a further file only when it is chosen. The score cuts are
+  measured per game (ssasr-nx's 0.0908 and 0.0063 were read off its own curve).
+- `--dksh-dict <the port's tools/deko3d_dksh_dict.py output>` compresses the cache: `release/deko3d_shaders.dict` goes
+  to every uam worker (`lib/pool.js` `setPack`), which answers each variant as one zstd frame against it (level 19;
+  raw where a frame would not be smaller), and `lib/variants.js` writes a version 2 cache (the dictionary after the
+  head). **The release's NRO must unpack it** (the base's port 510 or later): an older NRO cuts a version 2 cache down
+  to its head and compiles everything again.
+- ssasr-nx's 1.0.2: 95 % = 84,295 variants and 99 % adds 27,382; at 95 % the page compiled and compressed 80,887
+  variants in 34 minutes on 15 threads (none failed), a 164 MB cache where 1.0.1's 73,500 variants took about 1 GB.
+- Check a release with coverage levels: `test/full_node.mjs ... --reference` for the first level and `--reference
+  --coverage=99` for the next (each writes its level's reference cache hash into the manifest), `test/check_zip.py`,
+  then `test/check_release.py`.
+- Checked in this template (2026-12-02): the page's writer and zstd packer on Beautiful Katamari's 1,135 variants make
+  a cache the base's tools read back identically (6.58 MB to 0.95 MB). Katamari's example release here does not use
+  coverage levels or the compressed cache yet.
+
 ## How the page works
 
 | Path | What it does |
@@ -132,7 +181,9 @@ change both sides together.
 | `lib/sources.js` | the shader containers: `default.xex` (`lib/xex.js`, LZX in `wasm/lzx`) and the records' codings |
 | `lib/build.js`, `lib/chain.js`, `lib/glsl_job.js`, `glsl_worker.js` | the translator and the GLSL chain on worker threads |
 | `lib/package.js` | `deko3d_glsl.bin` (version 2: the GLSL and the shader table's numbers) |
-| `lib/variants.js`, `lib/uam.js`, `uam_worker.js` | the variants and the DKSH cache (`deko3d_shaders.bin`) |
+| `lib/variants.js`, `lib/uam.js`, `uam_worker.js` | the variants and the DKSH cache (`deko3d_shaders.bin`): with the release's coverage levels, the files up to the player's choice; with its DKSH dictionary, each variant one zstd frame (a version 2 cache) |
+| `lib/pool.js` | the worker pools; `broadcast` (one message to every worker) and `setPack` (the variants' dictionary to every uam worker) |
+| `lib/zstd.js`, `wasm/zstd` | zstd 1.5.7 (`wasm/src/zstd`) with a dictionary: the GLSL package's shaders (level 9) and the compressed cache's variants (level 19) |
 | `lib/lz4b.js`, `pack_worker.js` | the block files (`wasm/lz4`: LZ4 1.10.0 HC; `wasm/zxc`: ZXC 0.15.0) and each file's codec |
 | `lib/media.js` | the re-encodes `game.json` asks for, and what this browser can do |
 | `lib/movies.js`, `lib/asf.js`, `wasm/wmv3` | a WMV3 movie as H.265 in its ASF file (FFmpeg's WMV3 decoder, the browser's H.265 encoder) |
@@ -140,7 +191,7 @@ change both sides together.
 | `lib/vfs_index.js` | `cache/vfs_index_game_root.bin`: the console's index of `game_root/` (the base's VFS index, version 4), made from what the zip holds, so the first start skips the folder scan; the console checks it against the card and scans as before when anything differs. `game.json` `"vfs_index": false` leaves it out. `test/vfs_index_node.mjs` and `test/vfs_index_dump.py` make one from an extracted folder and compare it with the console's |
 | `lib/zip.js`, `sw.js` | the zip writer and the download stream |
 | `py/` | the base's Python shader tools, unchanged (`tools/sync_from_base.py`) |
-| `release/` | the NRO, `shader_common.h`, `variants.txt`, `pipeline_list.bin`, `manifest.json` |
+| `release/` | the NRO, `shader_common.h`, `variants.txt` (and `variants_NAME.txt` per further coverage level), `pipeline_list.bin`, `deko3d_glsl.dict` and `deko3d_shaders.dict` when the release compresses, `manifest.json` |
 
 ## Testing locally
 
