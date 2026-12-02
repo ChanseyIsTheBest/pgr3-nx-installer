@@ -234,6 +234,12 @@ def main():
                     continue
                 got = entry_sha(z, root + name)
                 want = build.get(key)
+                # ssasr-nx-installer (2026-12-02): a further coverage level's cache is that level's reference
+                if name == 'deko3d_shaders.bin' and want and got != want:
+                    for c in build.get('coverage', [])[1:]:
+                        if got == c.get('deko3d_shaders_sha256'):
+                            want = got
+                            print(f'deko3d_shaders.bin: the {c["name"]} % level\'s')
                 print(f'{name}: {z.getinfo(root + name).file_size:,} bytes' +
                       ('' if not want else ', the reference build\'s' if got == want else ' (not the reference build\'s)'))
                 if want and got != want:

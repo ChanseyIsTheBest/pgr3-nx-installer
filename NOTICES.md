@@ -15,6 +15,7 @@ built on [renut-nx-webinstaller](https://github.com/ChanseyIsTheBest/renut-nx-we
 | [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) (commit `22b22f56`), unmodified | `wasm/spirv_cross.*` | Apache-2.0 |
 | [Pyodide](https://pyodide.org) 0.27.7 (CPython 3.12 for WebAssembly) and its numpy 2.0.2 wheel, unmodified | `vendor/pyodide/` | Pyodide: MPL-2.0; CPython: PSF License; numpy: BSD-3-Clause |
 | [LZ4](https://github.com/lz4/lz4) 1.10.0 by Yann Collet: `lz4.c`, `lz4.h`, `lz4hc.c`, `lz4hc.h`, unmodified | `wasm/src/lz4/`, `wasm/lz4.*` | BSD 2-Clause (`wasm/src/lz4/LICENSE`) |
+| [Zstandard](https://github.com/facebook/zstd) 1.5.7 by Meta Platforms, Inc. and affiliates: `lib/common`, `lib/compress`, `zstd.h`, `zstd_errors.h`, `zdict.h`, unmodified (ssasr-nx-installer, 2026-11-28: the shaders' package compressed) | `wasm/src/zstd/`, `wasm/zstd.*` | BSD (`wasm/src/zstd/LICENSE`) |
 | [vivapinata-nx-installer](https://github.com/ChanseyIsTheBest/vivapinata-nx-installer) by ChanseyIsTheBest (2026-11-23), with the pieces it took from sasrt-nx-installer, banjo-nx-installer and [culdcept-nx-installer](https://github.com/ChanseyIsTheBest/culdcept-nx-installer): the packing worker with ZXC, the movies' H.265 re-encode (the ASF reader and writer, the WMV3 decoder's WebAssembly), the XMA-to-Opus method (`NAME.xmop`, the XMA decoder's WebAssembly, the resampler) and its tests | `pack_worker.js`, `lib/lz4b.js`, `lib/movies.js`, `lib/asf.js`, `lib/audio.js`, `lib/xmop.js`, `lib/resample.js`, `wasm/src/wmv3/`, `wasm/src/xma/`, `wasm/src/zxc/`, `test/xmop_node.mjs`, `test/xmop_check.mjs` | GPL-3.0 |
 | [ZXC](https://github.com/hellobertrand/zxc) 0.15.0 by Bertrand Lebonnois: its library, unmodified but for `zxc_driver.c` left out (through rr6-nx-installer and vivapinata-nx-installer) | `wasm/src/zxc/`, `wasm/zxc.*` | BSD 3-Clause (`wasm/src/zxc/LICENSE`) |
 | [rapidhash](https://github.com/Nicoshev/rapidhash) by Nicolas De Carli, bundled with ZXC | `wasm/src/zxc/src/lib/vendors/rapidhash.h`, `wasm/zxc.*` | MIT (`wasm/src/zxc/THIRD_PARTY_NOTICES`) |
@@ -26,7 +27,8 @@ built on [renut-nx-webinstaller](https://github.com/ChanseyIsTheBest/renut-nx-we
 | [Emscripten](https://emscripten.org) 6.0.11 runtime and the musl libc it links | `wasm/*.mjs`, `wasm/*.wasm` | MIT and NCSA |
 
 `wasm/renut_hlsl.*` is built by `wasm/src/translator/build_wasm_translator.sh`, `wasm/uam.*` by
-`wasm/src/uam/build_wasm_uam.sh` (both from the ultimate base's sources) and `wasm/lz4.*` by `wasm/src/lz4/build.sh`
+`wasm/src/uam/build_wasm_uam.sh` (both from the ultimate base's sources), `wasm/lz4.*` by `wasm/src/lz4/build.sh` and
+`wasm/zstd.*` by `wasm/src/zstd/build.sh`
 (Emscripten 6.0.11). `wasm/zxc.*`, `wasm/xma.*` and `wasm/wmv3.*` are vivapinata-nx-installer's, built by
 `wasm/src/zxc/build.sh`, `wasm/src/xma/build.sh` and `wasm/src/wmv3/build.sh` (Emscripten).
 

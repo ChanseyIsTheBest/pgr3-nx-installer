@@ -41,6 +41,8 @@
     .detected.bad { border-color: var(--bad); color: var(--bad); }
     .option { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 12px; color: var(--muted); }
     .option input { margin-top: 5px; }
+    .coverage { flex-direction: column; gap: 4px; margin-left: 26px; }
+    .coverage label { display: flex; gap: 8px; align-items: flex-start; }
     progress { width: 100%; height: 12px; margin-top: 12px; accent-color: var(--sky); }
     #log { font: 13px/1.45 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; max-height: 14em; overflow: auto;
       margin-top: 8px; }
@@ -96,6 +98,13 @@
     <label class="option" id="compile-row"><input id="compile" type="checkbox" checked>
       <span>Compile the shaders for the Switch here (recommended: the game starts and plays without compile stutters).
         Unticked, the Switch compiles each one the first time the game draws with it.</span></label>
+    <!-- ssasr-nx-installer (2026-12-02): the coverage levels of the shader compile (manifest build.coverage; app.js) -->
+    <div class="option coverage" id="coverage-row" hidden>
+      <span>How many of the game's shader variants to compile: every one the console met in play, and the ones the
+        predictor expects from them. More takes longer here and more room on the SD card, and leaves fewer for the Switch
+        to compile in play.</span>
+      <div id="coverage-choices"></div>
+    </div>
     <!-- 2026-11-23 (vivapinata-nx-installer's options): the re-encodes of game.json "movies" and "audio" -->
     <p class="note" id="reencode-note" hidden>The re-encodes are lossy (smaller files, a little less quality) and optional:
       untick either one to keep the game's original movies or sounds (packed losslessly, as every file is; the port plays

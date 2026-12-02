@@ -44,7 +44,31 @@ game.then((g) => {
   $('leave-out-row').hidden = !g.leave_out;  // ilomilo-nx (2026-11-26): the trial's movie, left out by default
   if (g.leave_out?.text) $('leave-out-text').innerHTML = g.leave_out.text;
   create.textContent = `Create ${g.package}.zip`;
-  manifest.then((m) => { $('version').textContent = `version ${m.version}`; });
+  manifest.then((m) => {
+    $('version').textContent = `version ${m.version}`;
+    // ssasr-nx-installer (2026-12-02; the user: "installer we will give option for 95% coverage or 99% coverage"): the
+    // shader compile's coverage levels (build.coverage, tools/make_release.py --coverage), the first chosen
+    const levels = m.builds[0]?.coverage || [];
+    $('coverage-row').hidden = !g.shaders || levels.length < 2;
+    levels.forEach((c, i) => {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'coverage';
+      input.value = c.name;
+      input.checked = i === 0;
+      const text = document.createElement('span');
+      text.textContent = `${c.name} %: ${c.total.toLocaleString('en')} variants, about ${formatSize(c.card_bytes)} on ` +
+                         `the SD card` + (i === 0 ? ' (recommended)' : '');
+      label.append(input, text);
+      $('coverage-choices').appendChild(label);
+    });
+  });
+});
+
+// the coverage levels only matter with the compile ticked
+compileBox.addEventListener('change', () => {
+  for (const r of document.querySelectorAll('input[name="coverage"]')) r.disabled = !compileBox.checked;
 });
 
 function log(text, error = false) {
@@ -340,7 +364,8 @@ create.addEventListener('click', async () => {
   // 2026-11-23: the re-encodes the page offers (game.json "movies", "audio"; vivapinata-nx-installer's, the user there:
   // "Make sure you give option for user not to rencode as well")
   const options = { movies: !!$('movies')?.checked, audio: !!$('audio')?.checked,
-                    leave_out: $('leave-out') ? $('leave-out').checked : true };
+                    leave_out: $('leave-out') ? $('leave-out').checked : true,
+                    coverage: document.querySelector('input[name="coverage"]:checked')?.value };
   worker.postMessage({ entries, dlc, update: update || [], compile: compileBox.checked, options, port: channel.port1 },
                      [channel.port1]);
 });

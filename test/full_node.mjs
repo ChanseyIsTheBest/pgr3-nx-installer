@@ -1,7 +1,7 @@
 // renut_nx_ultimate_installer: the page's whole build (lib/install.js) in Node, on a game folder, into a zip:
 //   node test/full_node.mjs <game folder> <out.zip> [--dlc=<folder>] [--no-compile] [--threads=N] [--glsl-threads=N]
 //        [--native-glsl=<the port's glsl_opt folder>] [--reference] [--update=<the title update's package or folder>]
-//        [--opus] [--no-audio] [--no-movies]
+//        [--opus] [--no-audio] [--no-movies] [--coverage=NAME (a manifest coverage level; default the first)]
 // --keep-unused (ilomilo-nx, 2026-11-26): keep game.json's "leave_out" files (the page's box unticked; left out by default).
 // --opus (2026-11-23): game.json's audio re-encoded with ffmpeg's libopus (test/opus_node.mjs; the page uses the
 // browser's encoder); without it Node has no Opus encoder and the sounds are packed as they are. The movies' H.265
@@ -88,6 +88,7 @@ const tools = {
     pool.run({ bytes, codec, level: CODECS[codec].level, block: CODECS[codec].block }, [bytes.buffer]).then((r) => r.bytes)),
   loadWmv3: async () => (await imp('wmv3.mjs'))(quiet()),
   loadXma: async () => (await imp('xma.mjs'))(quiet()),
+  loadZstd: async () => (await imp('zstd.mjs'))(quiet()),  // ssasr-nx-installer: the shaders' package (lib/zstd.js)
   ...(flag('opus') ? { encodeOpus: encodeOpusFfmpeg } : {}),
 };
 const fetchRelease = async (name, hash) => {
@@ -99,7 +100,21 @@ const fetchRelease = async (name, hash) => {
 const fd = fs.openSync(outZip, 'w');
 const sink = { write: async (bytes) => { fs.writeSync(fd, bytes); }, close: async () => {} };
 // the shader files as they go into the zip, for the native comparison
-const files = folderFiles(gameDir);
+// ssasr-nx-installer (2026-11-30): a disc image as the page takes one (app.js: lib/xiso.js's listing, each file read at
+// its offset in the image), so the ISO path is tested whole too
+async function isoFiles(iso) {
+  const { listXiso } = await import(pathToFileURL(path.join(root, 'lib', 'xiso.js')).href);
+  const fd = fs.openSync(iso, 'r');
+  const read = async (offset, length) => {
+    const buf = Buffer.alloc(length);
+    const n = fs.readSync(fd, buf, 0, length, offset);
+    return new Uint8Array(buf.buffer, buf.byteOffset, n);
+  };
+  const listing = await listXiso(read, fs.fstatSync(fd).size);
+  if (!listing) throw new Error(`${iso} is not an Xbox 360 disc image`);
+  return listing.map((f) => ({ path: f.path, size: f.size, read: (o, n) => read(f.offset + o, n) }));
+}
+const files = /\.iso$/i.test(gameDir) && fs.statSync(gameDir).isFile() ? await isoFiles(gameDir) : folderFiles(gameDir);
 const dlcDir = opt('dlc', '');
 const updateAt = opt('update', '');
 let update = [];
@@ -118,7 +133,8 @@ else if (updateAt) {
 }
 const report = await buildPackage({
   game, manifest, files, dlc: dlcDir ? folderFiles(dlcDir) : [], update, fetchRelease, tools, sink, compile: !flag('no-compile'),
-  options: { movies: !flag('no-movies'), audio: !flag('no-audio'), leave_out: !flag('keep-unused') },
+  options: { movies: !flag('no-movies'), audio: !flag('no-audio'), leave_out: !flag('keep-unused'),
+             coverage: opt('coverage', undefined) },
   events: {
     log: (t) => console.log(`${stamp()} ${t}`),
     progress: (f) => { const now = performance.now(); if (now - shown > 20000 || f === 1) { shown = now; console.log(`${stamp()} ${(100 * f).toFixed(0)} %`); } },
@@ -150,7 +166,9 @@ if (nativeGlsl && glsl) {
 if (flag('reference')) {
   const { build } = await findBuild(manifest, files);
   build.deko3d_glsl_sha256 = report.glslSha256;
-  if (report.cacheSha256) build.deko3d_shaders_sha256 = report.cacheSha256;
+  // ssasr-nx-installer (2026-12-02): --coverage=NAME's cache is that level's reference (the first level's is the build's)
+  if (report.cacheSha256 && report.coverageLevel) build.coverage[report.coverageLevel].deko3d_shaders_sha256 = report.cacheSha256;
+  else if (report.cacheSha256) build.deko3d_shaders_sha256 = report.cacheSha256;
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   console.log(`release/manifest.json: the reference shader files of ${build.edition} written`);
 }

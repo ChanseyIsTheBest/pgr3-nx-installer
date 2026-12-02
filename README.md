@@ -72,6 +72,15 @@ The example in this repository is Beautiful Katamari, the base's own game: the b
    extracted, records it for a port of its code (step 1); then pass the update to the tests too
    (`full_node.mjs --update=<package or folder>`, `check_zip.py <zip> <game> <update folder>`).
 
+   Shader coverage and the compressed cache (from ssasr-nx-installer 1.0.2, 2026-12-02; the base's
+   `docs/shader-variant-predictor.md` has the whole method): `--predicted <the port's deko3d_variant_predict.py output>`
+   with `--coverage 95:<score> --coverage 99:<score>` gives the page a coverage choice (`variants.txt` plus
+   `variants_NAME.txt` per further level; the score cuts are measured per game), `--dksh-dict <the port's
+   deko3d_dksh_dict.py output>` makes the page write the variants as a version 2 cache (about 6x smaller), and
+   `--glsl-dict` compresses the GLSL package the page writes. Pass the port's own options to its variant tool with
+   `--variant-arg` (`--shipped-only`, `--code-copy 4:6`, `--res-copies`, `--res-odd-heights`). **`--dksh-dict` needs
+   an NRO with the version 2 reader (base port 510 or later):** an older NRO cuts such a cache down to its header.
+
    The build also records the game's files with their sizes (`game_files`, from `--game`, less what `skip` leaves out).
    The page refuses a copy missing any of them, or with one of another size, and names what is wrong
    (`lib/game_check.js`): "data/ (all 1384 files)", "cse/ (12 of 40 files: ...)". So a copy with `default.xex` (and
