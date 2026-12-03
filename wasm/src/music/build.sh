@@ -44,10 +44,11 @@ if [ ! -f "$BUILD/src/configure" ]; then
 fi
 # FFmpeg 4.4's WMA decoder gives 2 frames of its delay (4,096 samples at 44.1 kHz) before the song and drops its last
 # frame; later FFmpeg skips the one and returns the other (wmadec_eof.patch, as FFmpeg 5's wmadec.c has it), as the
-# ffmpeg pgr3-nx's tools/pgr3_music_opus.py ran does. The two files as LF first (a Windows checkout has them as CRLF).
+# ffmpeg pgr3-nx's tools/pgr3_music_opus.py ran does. The two files and the patch as LF first (a Windows checkout may
+# have any of them as CRLF).
 if ! grep -q eof_done "$BUILD/src/libavcodec/wmadec.c"; then
   sed -i 's/\r$//' "$BUILD/src/libavcodec/wmadec.c" "$BUILD/src/libavcodec/wma.h"
-  patch -d "$BUILD/src" -p1 < "$HERE/wmadec_eof.patch"
+  sed 's/\r$//' "$HERE/wmadec_eof.patch" | patch -d "$BUILD/src" -p1
 fi
 mkdir -p "$BUILD/tmp"
 export TMPDIR="$BUILD/tmp"  # configure's own test files (Windows' %TEMP% loses its backslashes in Git Bash)
