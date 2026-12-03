@@ -29,7 +29,15 @@ log(`${entries.length} test files, ${(entries.reduce((n, e) => n + e.size, 0) / 
 // --test-packages serves, read through range requests (lib/stfs.js), its files given to the worker as Blobs.
 const update = [];
 const pkgList = await fetch('/_pkg_list');
-if (pkgList.ok) {
+// pgr3-nx-installer (2026-12-03): ?update=folder: --test-packages serves the update's extracted folder (PGR3's
+// default.xexp and gw.xexp), each file given to the worker as the page gives a folder's
+if (pkgList.ok && new URLSearchParams(location.search).get('update') === 'folder') {
+  for (const name of await pkgList.json()) {
+    const blob = await (await fetch(`/_pkg/${encodeURIComponent(name)}`)).blob();
+    update.push({ path: name, size: blob.size, file: blob });
+  }
+  log(`the title update's folder: ${update.length} files`);
+} else if (pkgList.ok) {
   const [name] = await pkgList.json();
   if (name) {
     const { updateFromPackage } = await import('../lib/update.js');

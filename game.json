@@ -23,6 +23,21 @@
     "gw\\.xex",
     "Game/Areas/Tokyo_sunny\\.stream2"
   ],
+  "movies": {
+    "match": "(?!UI/Movies/awaiting_).*\\.bik",
+    "container": "bink",
+    "mean_psnr": 40.5,
+    "min_psnr": 37,
+    "keep_above": 0.9,
+    "fraction": 0.25,
+    "min_kbps": 100,
+    "gop": 120,
+    "zxc": true
+  },
+  "music": {
+    "match": "Game/Audio/music/.*\\.(wma|mp3)",
+    "kbps": 96
+  },
   "dlc": true,
   "update": {
     "title": "Title Update #5"
@@ -31,6 +46,8 @@
     "game": "Your Xbox 360 disc of Project Gotham Racing 3 (the PAL edition) as an <code>.iso</code>, or the folder it was extracted to (with <code>default.xex</code>, <code>gw.xex</code> and <code>Game/</code>).",
     "update": "The game's Title Update #5, as the Xbox 360 package you have (a <code>LIVE</code> file), or the folder it was extracted to (with <code>default.xexp</code> and <code>gw.xexp</code>). The port runs the update's code, so it is needed.",
     "dlc": "Optional: the game's downloadable car packs, as the Xbox 360 packages you have (<code>LIVE</code> files; the three packs add 27 cars). The game reads them in place from <code>dlc/</code>.",
+    "audio": "Re-encode the music to Opus at 96 kbit/s (recommended): the radio's 202 WMA songs and the front end's 7 MP3 songs, about 1.07 GB to 0.63 GB, as the port's own set. Needs a browser with an Opus encoder (Chrome, Edge or Firefox); without one, or unticked, the original songs are kept.",
+    "movies": "Re-encode the movies to H.265 (recommended: the Switch's video hardware plays them): each movie's bitrate stepped until it is as good as the port's own set (a mean PSNR of 40 dB), about 0.59 GB to 0.24 GB; a movie the encoder cannot match stays Bink. Needs a browser with an H.265 encoder and decoder (Chrome or Edge on a recent graphics card); without one, or unticked, the original movies are kept.",
     "settings": "The game writes its settings file, <code>pgr3.toml</code>, at its first start; the game menu (hold A+B+X+Y+L+R) changes it.",
     "footer": "Project Gotham Racing is a trademark of Microsoft. Not affiliated with or endorsed by Bizarre Creations, Microsoft or Nintendo."
   }

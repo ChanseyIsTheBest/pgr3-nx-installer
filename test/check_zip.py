@@ -208,7 +208,9 @@ def main():
     movies = (cfg.get('movies') or {}).get('match')
     audio = (cfg.get('audio') or {}).get('match')
     opcm = (cfg.get('opcm') or {}).get('match')  # ilomilo-nx-installer (2026-11-25): lib/opcm.js's NAME.opcm
-    reencoded = {'hevc': [0, 0], 'xmop': [0, 0], 'opcm': [0, 0]}
+    music = (cfg.get('music') or {}).get('match')  # pgr3-nx-installer (2026-12-03): lib/music.js's NAME.opus
+    bink = (cfg.get('movies') or {}).get('container') == 'bink'  # pgr3-nx-installer: NAME.hevc.lz4b (lib/biks.js)
+    reencoded = {'hevc': [0, 0], 'xmop': [0, 0], 'opcm': [0, 0], 'opus': [0, 0]}
     skip_res = [re.compile(f'^(?:{p})$', re.I) for p in cfg.get('skip', [])]
     # ilomilo-nx (2026-11-26): game.json "leave_out" (the page's box, ticked by default): its files may be absent
     # (left out) or present (the box unticked); when present they are checked as any other.
@@ -307,6 +309,30 @@ def main():
                         reencoded['opcm'][1] += z.getinfo(found[0]).file_size
                         print(f'{found[0]}: {streams} streams, every byte outside the samples equal to {rel}')
                         continue
+                if music and fits([music], rel) and entry + '.opus' in names:
+                    # pgr3-nx-installer: the song as Ogg Opus in place of the original (test/pgr3_media_check.py
+                    # compares the sound with the original and the port's own set)
+                    if entry in names or entry + '.lz4b' in names:
+                        raise SystemExit(f'FAIL: {rel} is in the zip both re-encoded and as it is')
+                    with z.open(entry + '.opus') as fo:
+                        head = fo.read(64)
+                    if head[:4] != b'OggS' or head[28:36] != b'OpusHead':
+                        raise SystemExit(f'FAIL: {entry}.opus is not Ogg Opus')
+                    reencoded['opus'][0] += size_o
+                    reencoded['opus'][1] += z.getinfo(entry + '.opus').file_size
+                    continue
+                if bink and movies and fits([movies], rel) and entry + '.hevc.lz4b' in names:
+                    # pgr3-nx-installer: the Bink movie as NAME.hevc (rr6-nx's format) in ZXC blocks: the .hevc's
+                    # header holds the .bik's size (test/pgr3_media_check.py checks the rest)
+                    if entry in names or entry + '.lz4b' in names:
+                        raise SystemExit(f'FAIL: {rel} is in the zip both re-encoded and as it is')
+                    info = z.getinfo(entry + '.hevc.lz4b')
+                    magic, version, _, held, _, _ = lz4b_header(z, info)
+                    if magic != b'RXLZ4BLK' or version != 2:
+                        raise SystemExit(f'FAIL: {entry}.hevc.lz4b is not a ZXC block file')
+                    reencoded['hevc'][0] += size_o
+                    reencoded['hevc'][1] += info.file_size
+                    continue
                 if movies and fits([movies], rel) and entry + '.lz4b' in names:
                     held = lz4b_header(z, z.getinfo(entry + '.lz4b'))[3]
                     if held != size_o:

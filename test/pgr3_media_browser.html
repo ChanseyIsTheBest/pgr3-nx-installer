@@ -1,0 +1,156 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>pgr3 media test</title>
+<!-- pgr3-nx-installer (2026-12-03): the page's two PGR3 re-encodes in a real browser (WebCodecs' H.265 and Opus
+     encoders), on files of the served game folder, through lib/media.js's mediaSetup and reencodeInto (what
+     lib/install.js runs) into a zip under game_root/: each movie's NAME.bik.hevc.lz4b (ZXC) and, for the quality check,
+     the plain NAME.bik.hevc under plain/; each song's NAME.opus. test/pgr3_media_check.py then compares them with the
+     originals and with pgr3-nx's own set (media/movies_hevc, media/music_opus96).
+       python serve.py 8767 . --test-files <game folder> --test-out <out.zip>
+       open http://127.0.0.1:8767/test/pgr3_media_browser.html[?movie=UI/Movies/in_world.bik&song=...]
+     The title becomes DONE or FAILED. Game data: never commit or share what it writes. -->
+<pre id="out"></pre>
+<script type="module">
+import createBinkModule from '../wasm/bink.mjs';
+import createMusicModule from '../wasm/music.mjs';
+import { reencodeBink } from '../lib/biks.js';
+import { songQueue } from '../lib/music.js';
+import { CODECS } from '../lib/lz4b.js';
+import { mediaSetup, reencodeInto } from '../lib/media.js';
+import { workerPool } from '../lib/pool.js';
+import { ZipWriter } from '../lib/zip.js';
+
+const out = document.getElementById('out');
+const log = (t) => { out.textContent += t + '\n'; };
+try {
+  const game = await (await fetch('../game.json')).json();
+  const q = new URLSearchParams(location.search);
+  if (q.has('psnr')) game.movies.mean_psnr = q.get('psnr') === 'none' ? null : Number(q.get('psnr'));  // ?psnr=N to try
+  const list = await (await fetch('/_test_list')).json();
+  // ?all=movies: every movie game.json's "movies" names, each encoded once and written plain only (no songs);
+  // ?all=songs: every song game.json's "music" names, through lib/install.js's way (songQueue on music_worker.js)
+  const all = q.get('all') === 'movies';
+  if (q.get('all') === 'songs') {
+    const songRe = new RegExp(`^(?:${game.music.match})$`, 'i');
+    const songs = list.filter((f) => songRe.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1));
+    const n = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+    const ws = await Promise.all(Array.from({ length: n }, () => new Promise((resolve) => {
+      const w = new Worker('../music_worker.js', { type: 'module' });
+      w.addEventListener('message', () => resolve({ w, post: (m, t) => w.postMessage(m, t),
+                                                       onMessage: (cb) => w.addEventListener('message', ({ data }) => cb(data)) }),
+                          { once: true });
+    })));
+    const mpool = workerPool(ws);
+    const read = (f) => fetch(`/_test/${f.path}`).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b));
+    const queue = songQueue(songs, async (f) => { const bytes = await read(f); return mpool.run({ bytes, kbps: game.music.kbps }, [bytes.buffer]); }, n);
+    let written = 0;
+    const zip = new ZipWriter({
+      async write(bytes) {
+        const w = await fetch(`/_test_write?offset=${written}`, { method: 'POST', body: bytes.slice() });
+        if (!w.ok) throw new Error(`write: HTTP ${w.status}`);
+        written += bytes.length;
+      },
+      async close() {},
+    });
+    const t0 = performance.now();
+    let inBytes = 0, outBytes = 0, seconds = 0, kept = 0;
+    for (const f of songs) {
+      const r = await queue.take(f);
+      inBytes += f.size;
+      if (!r.bytes) { kept++; log(`${f.path}: kept: ${r.why}`); continue; }
+      outBytes += r.bytes.length;
+      seconds += r.seconds;
+      await zip.addBytes(`game_root/${f.path}.opus`, r.bytes);
+    }
+    await zip.finish();
+    ws.forEach((x) => x.w.terminate());
+    const s = (performance.now() - t0) / 1000;
+    log(`${songs.length} songs on ${n} music workers: ${(inBytes / 1048576).toFixed(1)} MB -> ${(outBytes / 1048576).toFixed(1)} MB ` +
+        `(${kept} kept), ${(seconds / 3600).toFixed(2)} hours of music in ${s.toFixed(0)} s (${(seconds / s).toFixed(0)}x)`);
+    document.title = 'DONE';
+    throw null;
+  }
+  const movieRe = new RegExp(`^(?:${game.movies.match})$`, 'i');
+  const movies = all ? list.map((f) => f.path).filter((p) => movieRe.test(p)).sort()
+    : q.getAll('movie').length ? q.getAll('movie')
+    : ['UI/Movies/in_world.bik', 'UI/Movies/load_air.bik', 'UI/Movies/RankUp_01.bik', 'UI/Movies/Dolby_Digital.bik',
+       'UI/Movies/intro.bik'];
+  const songs = all ? [] : q.getAll('song').length ? q.getAll('song')
+    : ['Game/Audio/music/Layer1/HardRock/LittleSister.wma', 'Game/Audio/music/Layer2/HipHop/DrUmz.wma',
+       'Game/Audio/music/PGR3_UI_music.mp3'];
+  const sizes = new Map(list.map((f) => [f.path, f.size]));
+  const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+  const workers = await Promise.all(Array.from({ length: cores }, () => new Promise((resolve) => {
+    const w = new Worker('../pack_worker.js', { type: 'module' });
+    w.addEventListener('message', () => resolve({ w, post: (m, t) => w.postMessage(m, t),
+                                                     onMessage: (cb) => w.addEventListener('message', ({ data }) => cb(data)) }),
+                        { once: true });
+  })));
+  const pool = workerPool(workers);
+  const compress = (bytes, codec) =>
+    pool.run({ bytes, codec, level: CODECS[codec].level, block: CODECS[codec].block }, [bytes.buffer]).then((r) => r.bytes);
+  let written = 0;
+  const sink = {
+    async write(bytes) {
+      const w = await fetch(`/_test_write?offset=${written}`, { method: 'POST', body: bytes.slice() });
+      if (!w.ok) throw new Error(`write: HTTP ${w.status}`);
+      written += bytes.length;
+    },
+    async close() {},
+  };
+  const zip = new ZipWriter(sink);
+  const quiet = () => ({ print: () => {}, printErr: () => {} });
+  const tools = { loadBink: async () => createBinkModule(quiet()), loadMusic: async () => createMusicModule(quiet()) };
+  const setup = await mediaSetup(game, { movies: true, audio: true }, tools, log);
+  log(`H.265: ${setup.movies}, Opus: ${setup.music}`);
+  const fileOf = (path) => ({ path, size: sizes.get(path), read: async (o, n) => new Uint8Array(await (await fetch(
+    `/_test/${path}`, { headers: { Range: `bytes=${o}-${o + n - 1}` } })).arrayBuffer()) });
+  let binkIn = 0, hevcOut = 0, keptBink = 0;
+  const m = game.movies;
+  const opts = { fraction: m.fraction, gop: m.gop, minKbps: m.min_kbps ?? 300, meanPsnr: m.mean_psnr ?? null,
+                 minPsnr: m.min_psnr ?? null, keepAbove: m.keep_above ?? null };
+  for (const path of [...songs, ...movies]) {
+    if (!sizes.has(path)) throw new Error(`${path}: not in the game folder`);
+    const f = fileOf(path);
+    const kind = setup.kind(path);
+    const t0 = performance.now();
+    if (all) {
+      const p = await reencodeBink(await f.read(0, f.size), setup.bink, opts);
+      binkIn += f.size;
+      if (!p.bytes) {
+        keptBink += f.size;
+        log(`${path}: kept Bink: ${p.why}`);
+        continue;
+      }
+      hevcOut += p.bytes.size;
+      await zip.addBytes(`plain/${path}.hevc`, new Uint8Array(await p.bytes.arrayBuffer()));
+      log(`${path}: ${(f.size / 1048576).toFixed(2)} MB -> ${(p.bytes.size / 1048576).toFixed(2)} MB, ${p.kbps} kbit/s, ` +
+          `PSNR ${p.psnr ? `${p.psnr.mean.toFixed(1)} (lowest ${p.psnr.min.toFixed(1)})` : '-'}, ${p.tries} encodes, ` +
+          `${((performance.now() - t0) / 1000).toFixed(1)} s`);
+      continue;
+    }
+    const r = await reencodeInto(zip, 'game_root', f, kind, { game, setup, compress, cores, audioFiles: [] });
+    const s = (performance.now() - t0) / 1000;
+    if (!r.name) throw new Error(`${path} (${kind}) kept as it is: ${r.why}`);
+    log(`${path} (${kind}): ${(f.size / 1048576).toFixed(2)} MB -> ${r.name} ${(r.size / 1048576).toFixed(2)} MB ` +
+        `(${(r.size / f.size * 100).toFixed(1)} %, held ${r.held}${r.note ? `, ${r.note}` : ''}), ${s.toFixed(1)} s`);
+    if (kind === 'hevc') {
+      // the plain .hevc for the PSNR check (the same settings: the encoder may differ run to run by a few bytes)
+      const p = await reencodeBink(await f.read(0, f.size), setup.bink, opts);
+      if (!p.bytes) throw new Error(`${path}: ${p.why}`);
+      await zip.addBytes(`plain/${path}.hevc`, new Uint8Array(await p.bytes.arrayBuffer()));
+    }
+  }
+  await zip.finish();
+  workers.forEach((x) => x.w.terminate());
+  if (all) log(`movies: ${(binkIn / 1048576).toFixed(1)} MB Bink -> ${(hevcOut / 1048576).toFixed(1)} MB H.265 ` +
+               `(+ ${(keptBink / 1048576).toFixed(1)} MB kept Bink)`);
+  log(`zip ${written} bytes`);
+  document.title = 'DONE';
+} catch (e) {
+  if (e !== null) {
+    log(`FAILED: ${e.message || e}`);
+    document.title = 'FAILED';
+  }
+}
+</script>

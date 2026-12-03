@@ -1217,7 +1217,7 @@
           "sha256": "a86c2b92e4611e56a73c681ac3a5e282a799e4177df0af1c71463e34661f5d7e",
           "variants": 2806,
           "total": 2806,
-          "card_bytes": 38287870
+          "card_bytes": 15320760
         },
         {
           "name": "99",
@@ -1226,7 +1226,7 @@
           "sha256": "cdf8e037845a0d93ba81a867dcb76be4d9b3e0dd6712eded11aebe3972008a85",
           "variants": 5809,
           "total": 8615,
-          "card_bytes": 117551675
+          "card_bytes": 47037900
         }
       ],
       "files": [
