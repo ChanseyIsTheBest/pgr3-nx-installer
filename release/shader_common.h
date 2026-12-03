@@ -46,6 +46,38 @@
     X(Normal,    1, 27)
 #endif
 
+// asura-nx (v1.0.0): POSITION5-7 at locations 29-31 outside the morph set (UE3 vertex shaders read them), which fills
+// the 32 inputs. A compile-time switch for the translator and the host alike, 0 by default here (renut-ultimate's
+// hardening: the host adds every row a shader does not read as a zero-stream input, render/vertex_format.cpp, so the
+// rows on by default would give every pipeline three more attributes); a port whose shaders read them defines it 1
+// (then rebuild the shader cache and the host).
+#ifndef RENUT_VERTEX_INPUTS_POSITION5_7
+#define RENUT_VERTEX_INPUTS_POSITION5_7 0
+#endif
+#if !defined(RENUT_VERTEX_INPUTS_MORPH) && RENUT_VERTEX_INPUTS_POSITION5_7
+#define RENUT_VERTEX_INPUTS_29_31(X) \
+    X(Position,  5, 29) \
+    X(Position,  6, 30) \
+    X(Position,  7, 31)
+#else
+#define RENUT_VERTEX_INPUTS_29_31(X)
+#endif
+
+// pgr3-nx (2026-12-01): NORMAL2, which 18 of Project Gotham Racing 3's vertex shaders read (run-time containers): with
+// no row it had no vk::location while the shader's other inputs had theirs, and DXC refused the SPIR-V ("partial
+// explicit stage input location assignment via vk::location(X) unsupported"): those shaders were left out of the
+// cache and 30,588 front-end draws were skipped in 10 s. Location 29, free while POSITION5-7 are off (asura-nx's rows
+// take 29-31 when on, so the two cannot both be on). A port switch, on here (off in the base: every pipeline would get
+// one more zero-stream attribute); the host binds the row like any other (render/vertex_format.cpp reads this table).
+#ifndef RENUT_VERTEX_INPUT_NORMAL2
+#define RENUT_VERTEX_INPUT_NORMAL2 1
+#endif
+#if RENUT_VERTEX_INPUT_NORMAL2 && !RENUT_VERTEX_INPUTS_POSITION5_7
+#define RENUT_VERTEX_INPUT_NORMAL2_ROW(X) X(Normal, 2, 29)
+#else
+#define RENUT_VERTEX_INPUT_NORMAL2_ROW(X)
+#endif
+
 // SPIR-V vertex input locations for reNut, shared with its host input-layout
 // builder. Covers every vertex element N&B's shaders declare. Like reblue's
 // above, only a define: the recompiler reads it under RENUT_RECOMP.
@@ -74,7 +106,9 @@
     X(TexCoord,  9, 21) \
     X(TexCoord, 10, 22) \
     RENUT_VERTEX_INPUTS_23_27(X) \
-    X(Tangent,   1, 28)  /* rr6-nx (23 there) */
+    X(Tangent,   1, 28)  /* rr6-nx (23 there) */ \
+    RENUT_VERTEX_INPUTS_29_31(X) \
+    RENUT_VERTEX_INPUT_NORMAL2_ROW(X)
 
 // SPEC_CONSTANTS_ONLY keeps the HLSL below out of host C++ TUs, which IntelliSense would otherwise parse.
 #if (!defined(__cplusplus) || defined(__INTELLISENSE__)) && !defined(SHADER_COMMON_SPEC_CONSTANTS_ONLY)
@@ -305,10 +339,14 @@ float renutPWLGammaToLinear(float gamma)
 {
     gamma = saturate(gamma);
     const bool high = gamma >= 96.0 / 255.0;
-    const float scale = select(high, select(gamma >= 192.0 / 255.0, 8.0 / 1024.0, 4.0 / 1024.0),
-                               select(gamma >= 64.0 / 255.0, 2.0 / 1024.0, 1.0 / 1024.0));
-    const float offset = select(high, select(gamma >= 192.0 / 255.0, -1024.0, -256.0),
-                                select(gamma >= 64.0 / 255.0, -64.0, 0.0));
+    // Port 416 (gears-nx's of 2026-11-20): the literals float (f). select() of literals alone is double in DXC: fp64 in
+    // every gamma fetch (a small fraction of the float rate on Maxwell and the PC's GPUs). The same results: 192.0f /
+    // 255.0f and 64.0f / 255.0f are the first floats at or above the double thresholds, so a float gamma compares the
+    // same way; the scales and offsets are powers of two.
+    const float scale = select(high, select(gamma >= 192.0f / 255.0f, 8.0f / 1024.0f, 4.0f / 1024.0f),
+                               select(gamma >= 64.0f / 255.0f, 2.0f / 1024.0f, 1.0f / 1024.0f));
+    const float offset = select(high, select(gamma >= 192.0f / 255.0f, -1024.0f, -256.0f),
+                                select(gamma >= 64.0f / 255.0f, -64.0f, 0.0f));
     float value = gamma * (255.0 * 1024.0) * scale + offset;  // not "linear": an HLSL keyword
     value += trunc(value * scale);
     return value * (1.0 / 1023.0);
@@ -348,13 +386,13 @@ float renutTextureScale(uint resourceDescriptorIndex)
 {
     const uint code = (resourceDescriptorIndex >> RENUT_RESOLUTION_SCALE_SHIFT) & 7u;
     // banjo-nx: select(), not a chain of ?: (a branch each; the code is the descriptor's, known only at run time).
-    return select(code == 1u, 2.0 / 3.0,
-           select(code == 2u, 1.5,
-           select(code == 3u, 2.0,
-           select(code == 4u, 3.0,
-           select(code == 5u, 4.0,
-           select(code == 6u, 6.0,
-           select(code == 7u, 4.0 / 3.0, 1.0)))))));
+    return select(code == 1u, 2.0f / 3.0f,  // port 416: float literals (2/3 and 4/3 round to the same floats)
+           select(code == 2u, 1.5f,
+           select(code == 3u, 2.0f,
+           select(code == 4u, 3.0f,
+           select(code == 5u, 4.0f,
+           select(code == 6u, 6.0f,
+           select(code == 7u, 4.0f / 3.0f, 1.0f)))))));
 }
 
 // A scaled texture's guest width and height from its host ones.
@@ -498,6 +536,74 @@ float4 tfetch3D(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float
     return g_Texture3DDescriptorHeap[resourceDescriptorIndex].Sample(g_SamplerDescriptorHeap[samplerDescriptorIndex], texCoord);
 }
 
+#if defined(RENUT_RECOMP) && defined(RENUT_CUBE_SLOTS)
+// pgr3-nx (2026-12-02, the console's garage and races): the cube ops' directions in registers. The array below is read
+// at an index the shader computes (the fetch's texCoord.z), so the shader compiler keeps all of it in local memory: 256
+// bytes a pixel, 8 KB a warp, in 31 of PGR3's pixel shaders after port 475. The translator defines RENUT_CUBE_SLOTS (1-16)
+// only for a shader with a cube fetch whose control flow runs each cube op at most once (no loops, calls or jumps
+// back): then cube() writes slot cubeMapIndex < RENUT_CUBE_SLOTS, and a read of slot i is the array's: the direction
+// stored there, or 0 (the struct starts zeroed) for an i no op wrote. The same conversion of the index (uint of a float).
+struct CubeMapData
+{
+    float3 d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15;
+    uint cubeMapIndex;
+};
+#define RENUT_CUBE_SET(j) cubeMapData.d##j = select(index == j##u, value.xyz, cubeMapData.d##j)
+#define RENUT_CUBE_GET(j) r = select(i == j##u, cubeMapData.d##j, r)
+float3 renutCubeDirection(CubeMapData cubeMapData, float z)
+{
+    const uint i = (uint)z;
+    float3 r = float3(0.0, 0.0, 0.0);
+    RENUT_CUBE_GET(0);
+#if RENUT_CUBE_SLOTS > 1
+    RENUT_CUBE_GET(1);
+#endif
+#if RENUT_CUBE_SLOTS > 2
+    RENUT_CUBE_GET(2);
+#endif
+#if RENUT_CUBE_SLOTS > 3
+    RENUT_CUBE_GET(3);
+#endif
+#if RENUT_CUBE_SLOTS > 4
+    RENUT_CUBE_GET(4);
+#endif
+#if RENUT_CUBE_SLOTS > 5
+    RENUT_CUBE_GET(5);
+#endif
+#if RENUT_CUBE_SLOTS > 6
+    RENUT_CUBE_GET(6);
+#endif
+#if RENUT_CUBE_SLOTS > 7
+    RENUT_CUBE_GET(7);
+#endif
+#if RENUT_CUBE_SLOTS > 8
+    RENUT_CUBE_GET(8);
+#endif
+#if RENUT_CUBE_SLOTS > 9
+    RENUT_CUBE_GET(9);
+#endif
+#if RENUT_CUBE_SLOTS > 10
+    RENUT_CUBE_GET(10);
+#endif
+#if RENUT_CUBE_SLOTS > 11
+    RENUT_CUBE_GET(11);
+#endif
+#if RENUT_CUBE_SLOTS > 12
+    RENUT_CUBE_GET(12);
+#endif
+#if RENUT_CUBE_SLOTS > 13
+    RENUT_CUBE_GET(13);
+#endif
+#if RENUT_CUBE_SLOTS > 14
+    RENUT_CUBE_GET(14);
+#endif
+#if RENUT_CUBE_SLOTS > 15
+    RENUT_CUBE_GET(15);
+#endif
+    return r;
+}
+#define RENUT_CUBE_DIRECTION(data, z) renutCubeDirection(data, z)
+#else
 struct CubeMapData
 {
 	#ifdef REBLUE_RECOMP
@@ -513,12 +619,14 @@ struct CubeMapData
     #endif
     uint cubeMapIndex;
 };
+#define RENUT_CUBE_DIRECTION(data, z) (data).cubeMapDirections[z]
+#endif
 
 float4 tfetchCube(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, inout CubeMapData cubeMapData)
 {
 #ifdef RENUT_RECOMP
     return renutSigns(g_TextureCubeDescriptorHeap[renutDescriptor(resourceDescriptorIndex)].Sample(g_SamplerDescriptorHeap[samplerDescriptorIndex],
-        cubeMapData.cubeMapDirections[texCoord.z]), resourceDescriptorIndex, samplerDescriptorIndex);
+        RENUT_CUBE_DIRECTION(cubeMapData, texCoord.z)), resourceDescriptorIndex, samplerDescriptorIndex);
 #else
     return g_TextureCubeDescriptorHeap[resourceDescriptorIndex].Sample(g_SamplerDescriptorHeap[samplerDescriptorIndex], cubeMapData.cubeMapDirections[texCoord.z]);
 #endif
@@ -641,6 +749,16 @@ float4 tfetchStackedLevel(uint resourceDescriptorIndex, uint samplerDescriptorIn
         coords.weight);
 }
 
+// Port 417 (sleeping-dogs-nx's Xenos LOD rules): the computed LOD plus a bias, for stacked, 3D and cube fetches too.
+float4 tfetchStackedBias(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, float3 offset, float bias)
+{
+    Texture2DArray<float4> texture = getStackedTexture(resourceDescriptorIndex);
+    SamplerState samplerState = g_SamplerDescriptorHeap[samplerDescriptorIndex];
+    StackedCoords coords = getStackedCoords(resourceDescriptorIndex, texCoord, offset);
+    return lerp(texture.SampleBias(samplerState, coords.coord0, bias), texture.SampleBias(samplerState, coords.coord1, bias),
+        coords.weight);
+}
+
 // 3D fetches with the instruction's texel offset (Xenos applies it natively).
 float4 tfetch3D(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, float3 offset)
 {
@@ -658,6 +776,15 @@ float4 tfetch3DLevel(uint resourceDescriptorIndex, uint samplerDescriptorIndex, 
             resourceDescriptorIndex, samplerDescriptorIndex);
     return renutSigns(getTexture3D(resourceDescriptorIndex).SampleLevel(g_SamplerDescriptorHeap[samplerDescriptorIndex],
         texCoord + offset / getTexture3DSize(resourceDescriptorIndex), lod), resourceDescriptorIndex, samplerDescriptorIndex);
+}
+
+float4 tfetch3DBias(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, float3 offset, float bias)
+{
+    if (isStackedTexture(resourceDescriptorIndex))
+        return renutSigns(tfetchStackedBias(resourceDescriptorIndex, samplerDescriptorIndex, texCoord, offset, bias),
+            resourceDescriptorIndex, samplerDescriptorIndex);
+    return renutSigns(getTexture3D(resourceDescriptorIndex).SampleBias(g_SamplerDescriptorHeap[samplerDescriptorIndex],
+        texCoord + offset / getTexture3DSize(resourceDescriptorIndex), bias), resourceDescriptorIndex, samplerDescriptorIndex);
 }
 
 // Fetches with denormalized coordinates (texCoordDenorm) address texels; sample with UVs instead.
@@ -701,13 +828,19 @@ float4 getCompTexLod3D(uint resourceDescriptorIndex, uint samplerDescriptorIndex
 float4 getCompTexLodCube(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, inout CubeMapData cubeMapData)
 {
     return float4(g_TextureCubeDescriptorHeap[renutDescriptor(resourceDescriptorIndex)].CalculateLevelOfDetailUnclamped(
-        g_SamplerDescriptorHeap[samplerDescriptorIndex], cubeMapData.cubeMapDirections[texCoord.z]), 0.0, 0.0, 0.0);
+        g_SamplerDescriptorHeap[samplerDescriptorIndex], RENUT_CUBE_DIRECTION(cubeMapData, texCoord.z)), 0.0, 0.0, 0.0);
 }
 
 float4 tfetchCubeLevel(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, inout CubeMapData cubeMapData, float lod)
 {
     return renutSigns(g_TextureCubeDescriptorHeap[renutDescriptor(resourceDescriptorIndex)].SampleLevel(g_SamplerDescriptorHeap[samplerDescriptorIndex],
-        cubeMapData.cubeMapDirections[texCoord.z], lod), resourceDescriptorIndex, samplerDescriptorIndex);
+        RENUT_CUBE_DIRECTION(cubeMapData, texCoord.z), lod), resourceDescriptorIndex, samplerDescriptorIndex);
+}
+
+float4 tfetchCubeBias(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, inout CubeMapData cubeMapData, float bias)
+{
+    return renutSigns(g_TextureCubeDescriptorHeap[renutDescriptor(resourceDescriptorIndex)].SampleBias(g_SamplerDescriptorHeap[samplerDescriptorIndex],
+        RENUT_CUBE_DIRECTION(cubeMapData, texCoord.z), bias), resourceDescriptorIndex, samplerDescriptorIndex);
 }
 
 // Xenos rcpf / rsqf: infinities become 0 rather than clamping to FLT_MAX.
@@ -757,9 +890,9 @@ bool banjoAlphaFailsEarlyRt(float alpha, uint func, float reference)
 // horizontal neighbour), then of that pair along y.
 void banjoEarlyAlphaQuad(bool fails)
 {
-    const float f = select(fails, 1.0, 0.0);
+    const float f = select(fails, 1.0f, 0.0f);  // port 416: float literals
     const float dx = ddx_fine(f);
-    const float pair = select(and(f == 1.0, dx == 0.0), 1.0, 0.0);
+    const float pair = select(and(f == 1.0, dx == 0.0), 1.0f, 0.0f);
     const float dy = ddy_fine(pair);
     if (pair == 1.0 && dy == 0.0)
         discard;
@@ -825,8 +958,16 @@ float4 banjoTrim(float4 c, uint target)
         c.xyz = renutLinearToGamma(c.xyz);
     // Saturated: the alpha of the formats that use a bias is unorm on the console (2 bits in 2_10_10_10_FLOAT), and a blend
     // reads what the target can hold. A shader that does not divide its alpha by the bias would blend past 1 here.
+#if defined(DMC_TARGET_WIDE_ALPHA) && DMC_TARGET_WIDE_ALPHA
+    // dmc_devil-nx (DMC-11, dmc_renut_target_wide_alpha): bits 4-7 of constant 927, the 16_16_16_16 and
+    // 16_16_16_16_FLOAT targets, whose alpha is as wide as their colour: scaled, not saturated (the resolve divides it
+    // back). Only in a package made with DMC_TARGET_WIDE_ALPHA=1 (XenosRecomp); otherwise the line below, as before.
+    if (bias != 0u)
+        c.w = ((g_banjoTargetBiasRgb >> (target + 4u)) & 1u) != 0u ? c.w * biasScale : saturate(c.w * biasScale);
+#else
     if (bias != 0u)
         c.w = saturate(c.w * biasScale);
+#endif
     const uint m = (g_banjoOutputTrim >> (target * 4u)) & 0xFu;
     const float v = g_banjoTrimPoison != 0u ? 60000.0 : 0.0;
     return select(bool4((m & 1u) != 0u, (m & 2u) != 0u, (m & 4u) != 0u, (m & 8u) != 0u), float4(v, v, v, v), c);
@@ -1135,12 +1276,25 @@ float4 vfetchBoundDecode(uint4 w, uint format, bool isSigned, bool isInteger, bo
     return result;
 }
 
+// pgr3-nx (2026-12-02, pgr3_bound_fetch_endian): the element's fetch index (x) also in its type word (bits 25-29: index
+// - 64, bit 30 set when it is there; render/draw.cpp DescribeBoundFetches): a pipeline that has the type word as a
+// constant reads the fetch's slot word at a constant place (the call site's g_VertexFetchSlot) instead of by an index
+// read from the draw's constants. The same index: x where the bit is clear.
+uint boundFetchIndex(uint4 element)
+{
+    return ((element.w >> 30u) & 1u) != 0u ? 64u + ((element.w >> 25u) & 31u) : element.x;
+}
+
 float4 vfetchBound(uint4 element, uint slot, float indexValue, bool roundIndex, bool signedRfMode, int expAdjust)
 {
     // banjo-nx: word by word (its offset and stride come from the draw's constants, not the call site).
     const int index = int(roundIndex ? floor(indexValue + 0.5) : floor(indexValue));
     const uint address = (slot & ~0x3u) + uint(index * int(element.z) + int(element.y)) * 4u;
-    const uint endian = slot & 0x3u;
+    // pgr3-nx (2026-12-02, pgr3_bound_fetch_endian): the byte order in the element's type word too (bits 22-23, bit 24
+    // set when it is there; render/draw.cpp DescribeBoundFetches, the slot's own order): a pipeline that has the type
+    // word as a constant (920-923, 980-984) then swaps each word one known way instead of all four and a pick. The same
+    // value: the slot's order (slot & 3) where the bit is clear.
+    const uint endian = ((element.w >> 24u) & 1u) != 0u ? ((element.w >> 22u) & 3u) : (slot & 0x3u);
     uint4 w;
     w.x = vfetchSwap(loadVertexFetchData(address), endian);
     w.y = vfetchSwap(loadVertexFetchData(address + 4), endian);
@@ -1474,7 +1628,57 @@ float4 tfetchTexcoord(uint swappedTexcoords, float4 value, uint semanticIndex)
 float4 cube(float4 value, inout CubeMapData cubeMapData)
 {
     uint index = cubeMapData.cubeMapIndex;
+#if defined(RENUT_RECOMP) && defined(RENUT_CUBE_SLOTS)
+    // pgr3-nx (2026-12-02): slot `index` of the registers (see CubeMapData); index < RENUT_CUBE_SLOTS here.
+    RENUT_CUBE_SET(0);
+#if RENUT_CUBE_SLOTS > 1
+    RENUT_CUBE_SET(1);
+#endif
+#if RENUT_CUBE_SLOTS > 2
+    RENUT_CUBE_SET(2);
+#endif
+#if RENUT_CUBE_SLOTS > 3
+    RENUT_CUBE_SET(3);
+#endif
+#if RENUT_CUBE_SLOTS > 4
+    RENUT_CUBE_SET(4);
+#endif
+#if RENUT_CUBE_SLOTS > 5
+    RENUT_CUBE_SET(5);
+#endif
+#if RENUT_CUBE_SLOTS > 6
+    RENUT_CUBE_SET(6);
+#endif
+#if RENUT_CUBE_SLOTS > 7
+    RENUT_CUBE_SET(7);
+#endif
+#if RENUT_CUBE_SLOTS > 8
+    RENUT_CUBE_SET(8);
+#endif
+#if RENUT_CUBE_SLOTS > 9
+    RENUT_CUBE_SET(9);
+#endif
+#if RENUT_CUBE_SLOTS > 10
+    RENUT_CUBE_SET(10);
+#endif
+#if RENUT_CUBE_SLOTS > 11
+    RENUT_CUBE_SET(11);
+#endif
+#if RENUT_CUBE_SLOTS > 12
+    RENUT_CUBE_SET(12);
+#endif
+#if RENUT_CUBE_SLOTS > 13
+    RENUT_CUBE_SET(13);
+#endif
+#if RENUT_CUBE_SLOTS > 14
+    RENUT_CUBE_SET(14);
+#endif
+#if RENUT_CUBE_SLOTS > 15
+    RENUT_CUBE_SET(15);
+#endif
+#else
     cubeMapData.cubeMapDirections[index] = value.xyz;
+#endif
     ++cubeMapData.cubeMapIndex;
 
     return float4(0.0, 0.0, 0.0, index);

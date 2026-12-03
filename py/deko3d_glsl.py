@@ -18,6 +18,8 @@ The input is `spirv-cross x.spv --version 460 --vulkan-semantics --relax-nan-che
 - Specialization constants: `#ifndef SPIRV_CROSS_CONSTANT_ID_n` defaults, so a variant is the same text with its values
   defined first (variant_header()).
 - gl_VertexIndex / gl_InstanceIndex -> gl_VertexID / gl_InstanceID.
+- Storage images (ssasr-nx, 2026-12-01, the compute scan-out): in the order of their (set, binding), image bindings 0, 1,
+  ...; the back end binds a load / store descriptor of the bound image table there (plume::Deko3DBindComputeImage).
 
 Exit status 1 with a message when the shader has something this does not handle (it is listed, not guessed at).
 """
@@ -164,6 +166,13 @@ def convert(src, stage, ubo_map, sampler_words='ids'):
                 return None
             bindings[key] = len(bindings)
         return f'dk_tex_b{bindings[key]}'
+
+    # ---- storage images (ssasr-nx, 2026-12-01): image bindings 0, 1, ... in (set, binding) order
+    img_re = re.compile(r'^layout\(set = (\d+), binding = (\d+), (\w+)\) uniform ((?:readonly |writeonly |coherent |'
+                        r'restrict |volatile )*)(u|i)?image(2D|3D|2DArray) (\w+);\n', re.M)
+    img_of = {k: i for i, k in enumerate(sorted({(int(m.group(1)), int(m.group(2))) for m in img_re.finditer(text)}))}
+    text = img_re.sub(lambda m: f'layout(binding = {img_of[(int(m.group(1)), int(m.group(2)))]}, {m.group(3)}) uniform '
+                                f'{m.group(4)}{m.group(5) or ""}image{m.group(6)} {m.group(7)};\n', text)
 
     # ---- texture and sampler tables
     textures = {}  # name -> sampler type

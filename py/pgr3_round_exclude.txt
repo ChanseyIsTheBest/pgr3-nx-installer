@@ -1,0 +1,12 @@
+# pgr3-nx (2026-12-03): passes of the shader round (tools/deko3d_glsl_opt.py) left out for a shader, 'pass HASH' a line:
+# tools/pgr3_shader_equiv.py found a console variant (or the generic text) whose written bits the pass changed.
+# negabs: the folded 0 meets a product with a game constant, and the compiler's 0 * c -> 0 is not 0 * c for a
+# negative (-0), infinite or NaN c.
+negabs 323705E4AEF5311F
+negabs 62A1AC50558061D5
+negabs 726E0AE3FEA4F2D1
+negabs AAC0CE8E786F0349
+negabs D1E6645DAD1430E0
+negabs D20F88200E407ABD
+negabs DFAA428E14089EC6
+negabs F20AAD7EAA30A139

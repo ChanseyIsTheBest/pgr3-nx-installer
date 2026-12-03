@@ -1,68 +1,37 @@
 {
-  "title": "Beautiful Katamari",
-  "package": "katamari-nx",
-  "nro": "katamari-nx.nro",
+  "title": "Project Gotham Racing 3",
+  "package": "pgr3-nx",
+  "nro": "pgr3-nx.nro",
   "shaders": true,
   "asis": [
-    "default\\.xex"
+    "default\\.xex",
+    "default\\.xexp",
+    "gw\\.xex",
+    "gw\\.xexp"
   ],
-  "min_pack_size": 4096,
-  "zxc": [
-    "data/movie/.*\\.wmv"
-  ],
+  "min_pack_size": 65536,
   "lz4": [
     ".*"
   ],
   "skip": [
-    "\\$SystemUpdate/.*"
+    "\\$SystemUpdate/.*",
+    "\\$TitleUpdate/.*",
+    "AvatarAssetPack/.*",
+    "nxeart"
   ],
   "needs": [
-    "d02\\.dat",
-    "d03\\.dat",
-    "d04\\.dat",
-    "d05\\.dat"
+    "gw\\.xex",
+    "Game/Areas/Tokyo_sunny\\.stream2"
   ],
   "dlc": true,
-  "movies": {
-    "match": "data/movie/.*\\.wmv",
-    "fraction": 0.35,
-    "gop": 120,
-    "zxc": true
-  },
-  "audio": {
-    "match": "data/sound/.*\\.nps",
-    "container": "riff",
-    "bitrates": [
-      {
-        "match": "data/sound/stream/.*",
-        "stereo": 64000,
-        "mono": 32000
-      },
-      {
-        "match": ".*",
-        "stereo": 128000,
-        "mono": 64000
-      }
-    ],
-    "rates": {
-      "48000": 48000,
-      "44100": 48000,
-      "24000": 24000
-    },
-    "near_hz": 4,
-    "ids": {
-      "top": 75,
-      "pack_bits": 16
-    },
-    "pack": "lz4",
-    "min_saving": 0.05
+  "update": {
+    "title": "Title Update #5"
   },
   "texts": {
-    "game": "Your Xbox 360 disc of Beautiful Katamari as an <code>.iso</code>, or the folder it was extracted to (with <code>default.xex</code> and <code>d02.dat</code>-<code>d05.dat</code>).",
-    "dlc": "The game's downloadable content, as the Xbox 360 packages you have (<code>LIVE</code> or <code>PIRS</code> files), or a folder of them. The game reads them in place from <code>dlc/</code>.",
-    "settings": "The game writes its settings file, <code>katamari.toml</code>, at its first start.",
-    "footer": "Beautiful Katamari is a trademark of Bandai Namco Entertainment. Not affiliated with or endorsed by Bandai Namco, Microsoft or Nintendo.",
-    "movies": "Re-encode the 6 movies to H.265 (recommended: 302 MB become about 115 MB, and the Switch's video hardware plays them). Needs a browser with an H.265 encoder (Chrome or Edge on a recent graphics card); without one, or unticked, the original WMV movies are kept.",
-    "audio": "Re-encode the music and voices to Opus (recommended: music 128 kbit/s, voices 32 kbit/s). Needs a browser with an Opus encoder (Chrome, Edge or Firefox); without one, or unticked, the original XMA sounds are kept."
+    "game": "Your Xbox 360 disc of Project Gotham Racing 3 (the PAL edition) as an <code>.iso</code>, or the folder it was extracted to (with <code>default.xex</code>, <code>gw.xex</code> and <code>Game/</code>).",
+    "update": "The game's Title Update #5, as the Xbox 360 package you have (a <code>LIVE</code> file), or the folder it was extracted to (with <code>default.xexp</code> and <code>gw.xexp</code>). The port runs the update's code, so it is needed.",
+    "dlc": "Optional: the game's downloadable car packs, as the Xbox 360 packages you have (<code>LIVE</code> files; the three packs add 27 cars). The game reads them in place from <code>dlc/</code>.",
+    "settings": "The game writes its settings file, <code>pgr3.toml</code>, at its first start; the game menu (hold A+B+X+Y+L+R) changes it.",
+    "footer": "Project Gotham Racing is a trademark of Microsoft. Not affiliated with or endorsed by Bizarre Creations, Microsoft or Nintendo."
   }
 }
