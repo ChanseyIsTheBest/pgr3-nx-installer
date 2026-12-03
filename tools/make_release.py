@@ -51,11 +51,19 @@ def sha256(data):
 def find_shader_headers(data):
     """The port's tools/renut_shader_dump.py find_shader_headers (aligned), which made its dump."""
     hdrs = []
-    for m in re.finditer(rb'\x10\x2a\x11', data):
+    for m in re.finditer(rb'\x10\x2a[\x0e\x11]', data):
         o = m.start()
         if o % 4 or o + 0x24 > len(data):
             continue
         virt, phys = struct.unpack_from('>II', data, o + 4)
+        # pgr3-nx-installer (2026-12-03; the port's renut_shader_dump.py, rr6-nx's): XDK 2.0.2099's version 0x0E has no
+        # physical offset / size pair in front of its info (Project Gotham Racing 3's 305 containers).
+        if data[o + 2] == 0x0E:
+            defs, consts, info = struct.unpack_from('>III', data, o + 12)
+            if (0x18 <= virt < 0x10000 and 0 < phys < 0x100000 and o + virt + phys <= len(data) and defs < virt and
+                    consts < virt and 0x18 <= info < virt):
+                hdrs.append(o)
+            continue
         ct, dt, so = struct.unpack_from('>III', data, o + 0x10)
         if not (0x24 <= virt < 0x10000 and 0 < phys < 0x100000 and o + virt <= len(data)):
             continue
@@ -69,8 +77,10 @@ def find_shader_headers(data):
 
 
 def generic_records(raw):
-    if isinstance(raw, dict):  # katamari_shader_files.py: { "image_sha256": [...], "files": [records] }
-        raw = raw['files']
+    # katamari_shader_files.py: { "image_sha256": [...], "files": [records] }; ssasr-nx's / pgr3-nx's records files:
+    # { "records": [records], "nro_shaders": { why: [names] } }
+    if isinstance(raw, dict):
+        raw = raw.get('files') or raw.get('records') or []
     out = []
     for r in raw:
         codec = r.get('codec') or ('cpdb' if r.get('compressed') else 'raw')
@@ -151,7 +161,11 @@ def main():
         # then asked every player's copy for it, which no disc image has: the page refused every ISO ("1 of the game's
         # 17268 files is missing: default.xexp"). The page takes it from the title update (lib/update.js
         # updatePlacement), so it is not one of the game's files.
-        dropped = [k for k in build['game_files'] if k.lower() == 'default.xexp']
+        # pgr3-nx-installer (2026-12-03): every file of the update, not only default.xexp (Project Gotham Racing 3's
+        # gw.xexp, beside gw.xex in the port's own game folder; the page puts it in update/, where the runtime finds a
+        # module's patch: sdk/src/system/user_module.cpp).
+        update_names = {k.lower() for k in files} | {'default.xexp'}
+        dropped = [k for k in build['game_files'] if k.lower() in update_names]
         for k in dropped:
             del build['game_files'][k]
         if dropped:
@@ -171,15 +185,25 @@ def main():
             name = f'{kind}_{xxhash.xxh3_64_hexdigest(blob)}'
             if name in wanted and wanted[name] == blob:
                 in_image[name] = sha256(blob)
-        records = generic_records(json.load(open(a.records, encoding='utf-8'))) if a.records else []
+        raw_records = json.load(open(a.records, encoding='utf-8')) if a.records else []
+        records = generic_records(raw_records)
         in_records = {c['sha256'] for r in records for c in r['containers']}
-        missing = [n for n, blob in wanted.items() if n not in in_image and sha256(blob) not in in_records]
+        # ssasr-nx-installer's (2026-11-25), in pgr3-nx-installer (2026-12-03): the shaders the release NRO carries itself
+        # (the ones the game makes at run time, in no game file), listed by the records file's "nro_shaders" (the port's
+        # renut_release_shaders.py --keep built them in); not looked for in the game.
+        nro = set()
+        if isinstance(raw_records, dict):
+            for names in (raw_records.get('nro_shaders') or {}).values():
+                nro.update(n.lower() for n in names)
+        missing = [n for n, blob in wanted.items()
+                   if n not in in_image and sha256(blob) not in in_records and n not in nro]
         if missing:
             sys.exit(f'{len(missing)} of the {len(wanted)} shaders are neither in default.xex nor in a record '
                      f'(the NRO must carry those itself): {", ".join(missing[:8])}')
-        build['shaders'] = {'image_sha256': sorted(set(in_image.values())), 'records': records}
-        print(f'shaders: {len(wanted)}: {len(in_image)} in default.xex, {len(wanted) - len(in_image)} in '
-              f'{len(records)} records of the game\'s files')
+        build['shaders'] = {'image_sha256': sorted(set(in_image.values())), 'records': records, 'nro': sorted(nro)}
+        print(f'shaders: {len(wanted)}: {len(in_image)} in default.xex, '
+              f'{len(wanted) - len(in_image) - len(nro)} in {len(records)} records of the game\'s files, '
+              f'{len(nro)} in the NRO')
         common = os.path.join(a.port, 'app', 'thirdparty', 'reblue-XenosRecomp', 'XenosRecomp', 'shader_common.h')
         shutil.copyfile(common, os.path.join(REL, 'shader_common.h'))
 
